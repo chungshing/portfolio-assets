@@ -167,3 +167,56 @@ test("a failed batch restores earlier photos and keeps the original index", asyn
   assert.deepEqual(git("show", ":a.png"), valid);
   assert.ok(!existsSync(file("a.webp")));
 });
+
+test("video cleanup removes location, attribution and dates without changing streams or rotation", async (t) => {
+  const { file, git, hook } = setup(t);
+  const path = "life/phone clip.MP4";
+  const video = file(path);
+  const exif = (...args) =>
+    execFileSync("exiftool", [...args, video], { encoding: "utf8" });
+  copyFileSync("video/golf.mp4", video);
+  exif(
+    "-overwrite_original",
+    "-XMP:Title=private",
+    "-Keys:GPSCoordinates=1 2",
+    "-Rotation=90",
+    "-TrackCreateDate=2024:02:03 04:05:06",
+    "-QuickTime:CreateDate=2024:02:03 04:05:06",
+  );
+  const tags = () =>
+    JSON.parse(
+      exif(
+        "-j",
+        "-n",
+        "-ImageDataHash",
+        "-Rotation",
+        "-Title",
+        "-GPSCoordinates",
+        "-TrackCreateDate",
+        "-CreateDate",
+      ),
+    )[0];
+  const before = tags();
+  assert.ok(before.GPSCoordinates && before.ImageDataHash);
+  git("add", path);
+  const result = hook();
+  assert.equal(result.status, 0, result.stderr);
+  const after = tags();
+  assert.equal(after.GPSCoordinates, undefined);
+  assert.equal(after.Title, undefined);
+  assert.equal(after.Rotation, 90);
+  assert.equal(after.ImageDataHash, before.ImageDataHash);
+  assert.doesNotMatch(after.CreateDate + after.TrackCreateDate, /2024/);
+  assert.equal(
+    git("hash-object", path).toString(),
+    git("rev-parse", ":" + path).toString(),
+  );
+});
+
+test("a broken video blocks commit without deleting the source", (t) => {
+  const { file, git, hook } = setup(t);
+  writeFileSync(file("broken.mov"), "invalid");
+  git("add", "broken.mov");
+  assert.notEqual(hook().status, 0);
+  assert.equal(readFileSync(file("broken.mov"), "utf8"), "invalid");
+});
