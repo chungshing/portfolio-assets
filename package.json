@@ -1,0 +1,11 @@
+{
+  "name": "portfolio-assets",
+  "private": true,
+  "scripts": {
+    "prepare": "git config --local core.hooksPath .githooks",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
+  }
+}
